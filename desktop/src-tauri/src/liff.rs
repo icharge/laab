@@ -524,7 +524,12 @@ fn open_window_at(
             let bare = s.split('#').next().unwrap_or(s).to_string();
             match u.scheme() {
                 "laab-devtools" => {
-                    let _ = crate::liff_devtools::open(&nav_app2, Some(&nav_label2));
+                    // WebView2 can deadlock if a window is created in a navigation
+                    // handler. Create it outside the UI callback.
+                    let (app, label) = (nav_app2.clone(), nav_label2.clone());
+                    tauri::async_runtime::spawn(async move {
+                        let _ = crate::liff_devtools::open(&app, Some(&label));
+                    });
                     false
                 }
                 "laab-nav" => {
