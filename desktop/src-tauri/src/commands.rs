@@ -523,6 +523,7 @@ fn too_large(kind: ObjType) -> String {
 
 /// An audio clip's length, from macOS's `afinfo`. LINE shows a clip sent
 /// without one as 0:00.
+#[cfg(target_os = "macos")]
 async fn audio_duration_ms(path: &std::path::Path) -> Option<u64> {
     let out = tokio::process::Command::new("/usr/bin/afinfo")
         .arg(path)
@@ -540,6 +541,15 @@ async fn audio_duration_ms(path: &std::path::Path) -> Option<u64> {
         .ok()?;
     (secs.is_finite() && secs > 0.0).then(|| (secs * 1000.0).round() as u64)
 }
+
+#[cfg(target_os = "windows")]
+async fn audio_duration_ms(path: &std::path::Path) -> Option<u64> {
+    let path = path.to_owned();
+    tokio::task::spawn_blocking(move || crate::windows_media::audio_duration(&path)).await.ok().flatten()
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+async fn audio_duration_ms(_: &std::path::Path) -> Option<u64> { None }
 
 fn file_name(path: &str) -> &str {
     std::path::Path::new(path)
@@ -1423,18 +1433,17 @@ pub fn open_chat_window(app: tauri::AppHandle, chat_id: String, title: String) -
     if let Some(w) = app.get_webview_window(&label) {
         return w.set_focus().map_err(err);
     }
-    WebviewWindowBuilder::new(
+    let window = WebviewWindowBuilder::new(
         &app,
         &label,
         WebviewUrl::App(format!("index.html#/window/{chat_id}").into()),
     )
     .title(title)
     .inner_size(460.0, 760.0)
-    .min_inner_size(420.0, 420.0)
-    .title_bar_style(tauri::TitleBarStyle::Overlay)
-    .hidden_title(true)
-    .build()
-    .map_err(err)?;
+    .min_inner_size(420.0, 420.0);
+    #[cfg(target_os = "macos")]
+    let window = window.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
+    window.build().map_err(err)?;
     Ok(())
 }
 
@@ -2241,18 +2250,17 @@ pub fn open_aux_window(
         "calendar" => (360.0, 643.0),
         _ => (327.0, 643.0),
     };
-    WebviewWindowBuilder::new(
+    let window = WebviewWindowBuilder::new(
         &app,
         &label,
         WebviewUrl::App(format!("index.html#{route}").into()),
     )
     .title(title)
     .inner_size(w, h)
-    .min_inner_size(300.0, 400.0)
-    .title_bar_style(tauri::TitleBarStyle::Overlay)
-    .hidden_title(true)
-    .build()
-    .map_err(err)?;
+    .min_inner_size(300.0, 400.0);
+    #[cfg(target_os = "macos")]
+    let window = window.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
+    window.build().map_err(err)?;
     Ok(())
 }
 
